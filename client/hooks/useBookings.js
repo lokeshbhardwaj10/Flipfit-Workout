@@ -34,5 +34,16 @@ export function useBookings() {
     }
   };
 
-  return { bookings, loading, error, cancelBooking, refetch: fetchBookings };
+  const checkInBooking = async (bookingId) => {
+    try {
+      const response = await api.patch(`/bookings/${bookingId}/check-in`);
+      setBookings((prev) => prev.map((booking) => (booking._id === bookingId ? response.data.data : booking)));
+      return response.data.data;
+    } catch (err) {
+      setError(err);
+      throw err;
+    }
+  };
+
+  return { bookings, loading, error, cancelBooking, checkInBooking, refetch: fetchBookings };
 }

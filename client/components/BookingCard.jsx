@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { XCircle } from 'lucide-react';
+import { CheckCircle2, XCircle } from 'lucide-react';
 
 const statusStyles = {
   confirmed: 'bg-emerald-100 text-emerald-800',
@@ -15,7 +15,7 @@ const formatDate = (dateString) => {
   return new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(date);
 };
 
-export default function BookingCard({ booking, onCancel }) {
+export default function BookingCard({ booking, onCancel, onCheckIn }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const slot = booking.slotId || booking.slot;
@@ -28,6 +28,16 @@ export default function BookingCard({ booking, onCancel }) {
     const startDate = new Date(`${slot.date.split('T')[0]}T${slot.startTime}:00Z`);
     return startDate.getTime() - Date.now() > 2 * 60 * 60 * 1000;
   }, [booking.status, slot]);
+
+  const canCheckIn = useMemo(() => {
+    if (booking.status !== 'confirmed' || booking.checkedIn) return false;
+    const rawStart = booking.slotStartAt || slot?.startAt;
+    if (!rawStart) return false;
+    const startMs = new Date(rawStart).getTime();
+    if (Number.isNaN(startMs)) return false;
+    const nowMs = Date.now();
+    return nowMs >= startMs - 10 * 60 * 1000 && nowMs <= startMs + 15 * 60 * 1000;
+  }, [booking.status, booking.checkedIn, booking.slotStartAt, slot?.startAt]);
 
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -47,15 +57,31 @@ export default function BookingCard({ booking, onCancel }) {
           <p className="text-sm text-slate-500">Price paid</p>
           <p className="text-xl font-semibold">₹{booking.pricePaid}</p>
         </div>
-        {canCancel && (
-          <button
-            type="button"
-            onClick={() => setConfirmOpen(true)}
-            className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500"
-          >
-            <XCircle className="h-4 w-4" /> Cancel
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {booking.checkedIn && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Checked in
+            </span>
+          )}
+          {canCheckIn && onCheckIn && (
+            <button
+              type="button"
+              onClick={() => onCheckIn(booking._id)}
+              className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+            >
+              <CheckCircle2 className="h-4 w-4" /> Check in
+            </button>
+          )}
+          {canCancel && (
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500"
+            >
+              <XCircle className="h-4 w-4" /> Cancel
+            </button>
+          )}
+        </div>
       </div>
 
       {confirmOpen && (

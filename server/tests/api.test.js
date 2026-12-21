@@ -16,6 +16,7 @@ const Slot = require('../models/Slot');
 const Booking = require('../models/Booking');
 const DailyBookingQuota = require('../models/DailyBookingQuota');
 const { calculateCurrentPrice, calculateSurgeMultiplier } = require('../services/surgeService');
+const { expireOverdueBookings } = require('../services/cronService');
 const { createUser, createCenter, createSlot } = require('./factories');
 const { DateTime } = require('luxon');
 const { getSlotDateTimes } = require('../utils/time');
@@ -332,5 +333,98 @@ describe('authentication and booking', () => {
     }
     const limited = await authenticatedRequest('post', '/api/auth/login', null, {}, ip);
     expect(limited.status).toBe(429);
+  });
+});
+
+describe('check-in and expiry', () => {
+  const createDirectBooking = async (user, slot, overrides = {}) => Booking.create({
+    userId: user._id,
+    slotId: slot._id,
+    centerId: slot.centerId,
+    date: slot.date,
+    slotStartTime: slot.startTime,
+    slotEndTime: slot.endTime,
+    slotStartAt: slot.startAt,
+    status: 'confirmed',
+    userType: 'normal',
+    pricePaid: slot.currentPrice,
+    ...overrides,
+  });
+
+  test('owner can check in within 10 minutes before to 15 minutes after start', async () => {
+    const center = await createCenter();
+    const { user, token } = await createUser();
+
+    const soonSlot = await createSlot(center, { startsAt: new Date(Date.now() + 8 * 60 * 1000) });
+    const soonBooking = await createDirectBooking(user, soonSlot);
+    const earlyCheckIn = await authenticatedRequest('patch', `/api/bookings/${soonBooking._id}/check-in`, token);
+    expect(earlyCheckIn.status).toBe(200);
+    expect(earlyCheckIn.body.data.checkedIn).toBe(true);
+    expect(earlyCheckIn.body.data.checkedInAt).toBeTruthy();
+
+    const startedSlot = await createSlot(center, { startsAt: new Date(Date.now() - 10 * 60 * 1000) });
+    const startedBooking = await createDirectBooking(user, startedSlot);
+    const lateValidCheckIn = await authenticatedRequest('patch', `/api/bookings/${startedBooking._id}/check-in`, token);
+    expect(lateValidCheckIn.status).toBe(200);
+    expect(lateValidCheckIn.body.data.checkedIn).toBe(true);
+
+    const duplicate = await authenticatedRequest('patch', `/api/bookings/${startedBooking._id}/check-in`, token);
+    expect(duplicate.status).toBe(400);
+  });
+
+  test('rejects check-in by non-owner, before window, after window, and for cancelled bookings', async () => {
+    const center = await createCenter();
+    const owner = await createUser();
+    const other = await createUser();
+
+    const activeSlot = await createSlot(center, { startsAt: new Date(Date.now() + 5 * 60 * 1000) });
+    const activeBooking = await createDirectBooking(owner.user, activeSlot);
+    const nonOwner = await authenticatedRequest('patch', `/api/bookings/${activeBooking._id}/check-in`, other.token);
+    expect(nonOwner.status).toBe(403);
+
+    const tooEarlySlot = await createSlot(center, { startsAt: new Date(Date.now() + 20 * 60 * 1000) });
+    const tooEarlyBooking = await createDirectBooking(owner.user, tooEarlySlot);
+    const tooEarly = await authenticatedRequest('patch', `/api/bookings/${tooEarlyBooking._id}/check-in`, owner.token);
+    expect(tooEarly.status).toBe(400);
+
+    const tooLateSlot = await createSlot(center, { startsAt: new Date(Date.now() - 20 * 60 * 1000) });
+    const tooLateBooking = await createDirectBooking(owner.user, tooLateSlot);
+    const tooLate = await authenticatedRequest('patch', `/api/bookings/${tooLateBooking._id}/check-in`, owner.token);
+    expect(tooLate.status).toBe(400);
+
+    const cancelledBooking = await createDirectBooking(owner.user, await createSlot(center, {
+      startsAt: new Date(Date.now() + 3 * 60 * 1000),
+    }), { status: 'cancelled' });
+    const cancelledCheckIn = await authenticatedRequest('patch', `/api/bookings/${cancelledBooking._id}/check-in`, owner.token);
+    expect(cancelledCheckIn.status).toBe(400);
+  });
+
+  test('expiry skips checked-in bookings and expires unchecked overdue bookings', async () => {
+    const center = await createCenter();
+    const checkedInUser = await createUser();
+    const noShowUser = await createUser();
+    const slot = await createSlot(center, {
+      startsAt: new Date(Date.now() - 20 * 60 * 1000),
+      capacity: 2,
+      bookedCount: 2,
+      status: 'full',
+    });
+
+    const checkedInBooking = await createDirectBooking(checkedInUser.user, slot, {
+      checkedIn: true,
+      checkedInAt: new Date(Date.now() - 15 * 60 * 1000),
+    });
+    const noShowBooking = await createDirectBooking(noShowUser.user, slot, {
+      checkedIn: false,
+    });
+
+    const expiredCount = await expireOverdueBookings({ to: () => ({ emit: jest.fn() }) });
+    expect(expiredCount).toBe(1);
+
+    expect((await Booking.findById(checkedInBooking._id)).status).toBe('confirmed');
+    expect((await Booking.findById(noShowBooking._id)).status).toBe('expired');
+    const updatedSlot = await Slot.findById(slot._id);
+    expect(updatedSlot.bookedCount).toBe(1);
+    expect(updatedSlot.status).toBe('available');
   });
 });

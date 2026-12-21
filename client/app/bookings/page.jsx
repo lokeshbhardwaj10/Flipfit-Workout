@@ -10,6 +10,17 @@ export default function BookingsPage() {
   const [error, setError] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(true);
   const [cancellingId, setCancellingId] = useState('');
+  const [checkingInId, setCheckingInId] = useState('');
+
+  const canCheckIn = (booking) => {
+    if (booking.status !== 'confirmed' || booking.checkedIn) return false;
+    const rawStart = booking.slotStartAt || booking.slotId?.startAt;
+    if (!rawStart) return false;
+    const startMs = new Date(rawStart).getTime();
+    if (Number.isNaN(startMs)) return false;
+    const nowMs = Date.now();
+    return nowMs >= startMs - 10 * 60 * 1000 && nowMs <= startMs + 15 * 60 * 1000;
+  };
 
   const fetchBookings = async () => {
     try {
@@ -34,6 +45,7 @@ export default function BookingsPage() {
 
   const handleCancel = async (bookingId) => {
     setCancellingId(bookingId);
+    setError('');
     try {
       await api.patch(`/bookings/${bookingId}/cancel`);
       await fetchBookings();
@@ -41,6 +53,19 @@ export default function BookingsPage() {
       setError(err.message || 'Unable to cancel booking');
     } finally {
       setCancellingId('');
+    }
+  };
+
+  const handleCheckIn = async (bookingId) => {
+    setCheckingInId(bookingId);
+    setError('');
+    try {
+      await api.patch(`/bookings/${bookingId}/check-in`);
+      await fetchBookings();
+    } catch (err) {
+      setError(err.message || 'Unable to check in');
+    } finally {
+      setCheckingInId('');
     }
   };
 
@@ -89,15 +114,31 @@ export default function BookingsPage() {
                 <span>Price: ₹{booking.pricePaid}</span>
               </div>
               {booking.status === 'confirmed' ? (
-                <div className="mt-5 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => handleCancel(booking._id)}
-                    disabled={cancellingId === booking._id}
-                    className="rounded-full border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {cancellingId === booking._id ? 'Cancelling...' : 'Cancel booking'}
-                  </button>
+                <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+                  {booking.checkedIn ? (
+                    <span className="rounded-full bg-emerald-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800">
+                      Checked in
+                    </span>
+                  ) : canCheckIn(booking) ? (
+                    <button
+                      type="button"
+                      onClick={() => handleCheckIn(booking._id)}
+                      disabled={checkingInId === booking._id}
+                      className="rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {checkingInId === booking._id ? 'Checking in...' : 'Check in'}
+                    </button>
+                  ) : null}
+                  {!booking.checkedIn ? (
+                    <button
+                      type="button"
+                      onClick={() => handleCancel(booking._id)}
+                      disabled={cancellingId === booking._id}
+                      className="rounded-full border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {cancellingId === booking._id ? 'Cancelling...' : 'Cancel booking'}
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
