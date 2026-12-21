@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '../../../lib/api';
 import { useAuth } from '../../../context/AuthContext';
+import { addDaysToCalendarDate, getTodayInZone } from '../../../lib/time';
 
 export default function AdminSlotsPage() {
   const router = useRouter();
@@ -15,7 +16,7 @@ export default function AdminSlotsPage() {
   const [mode, setMode] = useState('single');
   const [form, setForm] = useState({
     centerId: '',
-    date: new Date().toISOString().slice(0, 10),
+    date: getTodayInZone(),
     startTime: '06:00',
     endTime: '07:00',
     capacity: '20',
@@ -67,14 +68,11 @@ export default function AdminSlotsPage() {
         }
 
         const slots = [];
-        const baseDate = new Date(form.date);
 
         for (let index = 0; index < days; index += 1) {
-          const currentDate = new Date(baseDate);
-          currentDate.setDate(baseDate.getDate() + index);
           slots.push({
             centerId: form.centerId,
-            date: currentDate.toISOString().slice(0, 10),
+            date: addDaysToCalendarDate(form.date, index),
             startTime: bulkStartTime,
             endTime: bulkEndTime,
             capacity: Number(bulkCapacity),

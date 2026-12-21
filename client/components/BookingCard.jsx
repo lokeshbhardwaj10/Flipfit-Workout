@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
+import { getSlotStartDate } from '../lib/time';
 
 const statusStyles = {
   confirmed: 'bg-emerald-100 text-emerald-800',
@@ -24,20 +25,19 @@ export default function BookingCard({ booking, onCancel, onCheckIn }) {
 
   const canCancel = useMemo(() => {
     if (booking.status !== 'confirmed') return false;
-    if (!slot?.date || !slot?.startTime) return false;
-    const startDate = new Date(`${slot.date.split('T')[0]}T${slot.startTime}:00Z`);
+    const startDate = getSlotStartDate(booking);
+    if (!startDate) return false;
     return startDate.getTime() - Date.now() > 2 * 60 * 60 * 1000;
-  }, [booking.status, slot]);
+  }, [booking]);
 
   const canCheckIn = useMemo(() => {
     if (booking.status !== 'confirmed' || booking.checkedIn) return false;
-    const rawStart = booking.slotStartAt || slot?.startAt;
-    if (!rawStart) return false;
-    const startMs = new Date(rawStart).getTime();
-    if (Number.isNaN(startMs)) return false;
+    const startDate = getSlotStartDate(booking);
+    if (!startDate) return false;
+    const startMs = startDate.getTime();
     const nowMs = Date.now();
     return nowMs >= startMs - 10 * 60 * 1000 && nowMs <= startMs + 15 * 60 * 1000;
-  }, [booking.status, booking.checkedIn, booking.slotStartAt, slot?.startAt]);
+  }, [booking]);
 
   return (
     <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">

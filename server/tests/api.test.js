@@ -16,10 +16,19 @@ const Slot = require('../models/Slot');
 const Booking = require('../models/Booking');
 const DailyBookingQuota = require('../models/DailyBookingQuota');
 const { calculateCurrentPrice, calculateSurgeMultiplier } = require('../services/surgeService');
-const { expireOverdueBookings } = require('../services/cronService');
+const { sendExpiryWarning } = require('../services/emailService');
+const { expireOverdueBookings, sendExpiryWarnings, completeEndedSlots } = require('../services/cronService');
 const { createUser, createCenter, createSlot } = require('./factories');
 const { DateTime } = require('luxon');
-const { getSlotDateTimes } = require('../utils/time');
+const {
+  getSlotDateTimes,
+  getTodayBounds,
+  isSlotPast,
+  canCancelBooking,
+  getCheckInWindow,
+  getExpiryCutoff,
+  isSlotCompleted,
+} = require('../utils/time');
 
 let mongo;
 let requestIpCounter = 1;
@@ -72,6 +81,30 @@ describe('surge pricing tiers', () => {
 test('converts center wall time into the correct UTC instant', () => {
   const { startAt } = getSlotDateTimes('2026-01-15', '06:00', '07:00', 'Asia/Kolkata');
   expect(startAt.toISOString()).toBe('2026-01-15T00:30:00.000Z');
+});
+
+test('shared timezone helper handles IST midnight boundary and booking windows consistently', () => {
+  // 2026-01-14T20:00:00Z is 2026-01-15T01:30:00+05:30 (IST is next day)
+  const istLateNight = new Date('2026-01-14T20:00:00.000Z');
+  const today = getTodayBounds('Asia/Kolkata', istLateNight);
+  expect(today.day).toBe('2026-01-15');
+  expect(today.start.toISOString()).toBe('2026-01-14T18:30:00.000Z');
+  expect(today.end.toISOString()).toBe('2026-01-15T18:30:00.000Z');
+
+  // Slot at 02:00-03:00 IST on 2026-01-15 -> 2026-01-14T20:30Z to 21:30Z
+  const slot = { date: new Date('2026-01-15T00:00:00.000Z'), startTime: '02:00', endTime: '03:00' };
+  expect(isSlotPast(slot, new Date('2026-01-14T20:29:59.000Z'), 'Asia/Kolkata')).toBe(false);
+  expect(isSlotPast(slot, new Date('2026-01-14T20:30:00.000Z'), 'Asia/Kolkata')).toBe(true);
+  expect(canCancelBooking(slot, new Date('2026-01-14T18:29:59.000Z'), 'Asia/Kolkata')).toBe(true);
+  expect(canCancelBooking(slot, new Date('2026-01-14T18:30:00.000Z'), 'Asia/Kolkata')).toBe(false);
+
+  const checkIn = getCheckInWindow(slot, 'Asia/Kolkata');
+  expect(checkIn.opensAt.toISOString()).toBe('2026-01-14T20:20:00.000Z');
+  expect(checkIn.closesAt.toISOString()).toBe('2026-01-14T20:45:00.000Z');
+  expect(getExpiryCutoff(new Date('2026-01-14T20:45:01.000Z')).toISOString()).toBe('2026-01-14T20:30:01.000Z');
+
+  expect(isSlotCompleted(slot, new Date('2026-01-14T21:29:59.000Z'), 'Asia/Kolkata')).toBe(false);
+  expect(isSlotCompleted(slot, new Date('2026-01-14T21:30:01.000Z'), 'Asia/Kolkata')).toBe(true);
 });
 
 describe('authentication and booking', () => {
@@ -426,5 +459,46 @@ describe('check-in and expiry', () => {
     const updatedSlot = await Slot.findById(slot._id);
     expect(updatedSlot.bookedCount).toBe(1);
     expect(updatedSlot.status).toBe('available');
+  });
+
+  test('warning and slot completion jobs use IST-derived UTC instants', async () => {
+    const center = await createCenter({ timezone: 'Asia/Kolkata' });
+    const { user } = await createUser();
+    const now = new Date('2026-06-15T00:20:00.000Z'); // 05:50 IST
+
+    // 06:00 IST = 00:30 UTC (10 min ahead -> should warn)
+    const warningSlot = await Slot.create({
+      centerId: center._id,
+      date: new Date('2026-06-15T00:00:00.000Z'),
+      startTime: '06:00',
+      endTime: '07:00',
+      ...getSlotDateTimes('2026-06-15', '06:00', '07:00', 'Asia/Kolkata'),
+      capacity: 5,
+      basePrice: 100,
+      currentPrice: 100,
+      status: 'available',
+    });
+    // 04:00-05:00 IST = 22:30-23:30 UTC previous day (ended -> should complete)
+    const endedSlot = await Slot.create({
+      centerId: center._id,
+      date: new Date('2026-06-15T00:00:00.000Z'),
+      startTime: '04:00',
+      endTime: '05:00',
+      ...getSlotDateTimes('2026-06-15', '04:00', '05:00', 'Asia/Kolkata'),
+      capacity: 5,
+      basePrice: 100,
+      currentPrice: 100,
+      status: 'available',
+    });
+
+    await createDirectBooking(user, warningSlot);
+    const warned = await sendExpiryWarnings(now);
+    expect(warned).toBe(1);
+    expect(sendExpiryWarning).toHaveBeenCalledTimes(1);
+
+    const completed = await completeEndedSlots(now);
+    expect(completed).toBe(1);
+    expect((await Slot.findById(endedSlot._id)).status).toBe('completed');
+    expect((await Slot.findById(warningSlot._id)).status).toBe('available');
   });
 });

@@ -8,12 +8,9 @@ import RealTimeSlotGrid from '../../../../components/RealTimeSlotGrid';
 import BookingCard from '../../../../components/BookingCard';
 import { useAuth } from '../../../../context/AuthContext';
 import Spinner from '../../../../components/ui/Spinner';
+import { getTodayInZone } from '../../../../lib/time';
 
-const formatToday = () => {
-  const today = new Date();
-  today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
-  return today.toISOString().slice(0, 10);
-};
+const formatToday = (timezone) => getTodayInZone(timezone);
 
 const formatDateReadable = (dateString) => {
   const date = new Date(dateString);
@@ -71,7 +68,7 @@ export default function CenterSlotsPage({ params }) {
     }
   };
 
-  const disabledPastDate = useMemo(() => new Date(selectedDate) < new Date(formatToday()), [selectedDate]);
+  const disabledPastDate = useMemo(() => selectedDate < formatToday(center?.timezone), [selectedDate, center?.timezone]);
 
   return (
     <div className="space-y-8 px-4 py-6 sm:px-6 lg:px-8">
@@ -108,7 +105,7 @@ export default function CenterSlotsPage({ params }) {
               <input
                 type="date"
                 value={selectedDate}
-                min={formatToday()}
+                min={formatToday(center?.timezone)}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none focus:border-slate-400"
               />

@@ -11,10 +11,12 @@ const {
   reserveDailyBookingQuota,
   releaseDailyBookingQuota,
 } = require('../utils/dailyBookingQuota');
-const { calendarDate } = require('../utils/time');
-
-const CHECK_IN_EARLY_MS = 10 * 60 * 1000;
-const CHECK_IN_LATE_MS = 15 * 60 * 1000;
+const {
+  calendarDate,
+  canCancelBooking,
+  getCheckInWindow,
+  getCheckInWindowBounds,
+} = require('../utils/time');
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const errorResponse = (message) => ({ success: false, error: message, errors: [] });
@@ -165,7 +167,7 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
   if (existing.status !== 'confirmed') {
     return res.status(400).json({ success: false, error: 'Booking cannot be cancelled', errors: [] });
   }
-  if (!existing.slotStartAt || existing.slotStartAt <= new Date(Date.now() + 2 * 60 * 60 * 1000)) {
+  if (!canCancelBooking(existing)) {
     return res.status(400).json({
       success: false,
       error: 'Cannot cancel booking within 2 hours of slot start time',
@@ -253,20 +255,20 @@ exports.checkInBooking = asyncHandler(async (req, res) => {
   if (existing.checkedIn) {
     return res.status(400).json(errorResponse('Booking is already checked in'));
   }
-  if (!existing.slotStartAt) {
+  const window = getCheckInWindow(existing);
+  if (!window) {
     return res.status(400).json(errorResponse('Booking start time is unavailable'));
   }
 
   const now = new Date();
-  const opensAt = new Date(existing.slotStartAt.getTime() - CHECK_IN_EARLY_MS);
-  const closesAt = new Date(existing.slotStartAt.getTime() + CHECK_IN_LATE_MS);
-  if (now < opensAt) {
+  if (now < window.opensAt) {
     return res.status(400).json(errorResponse('Check-in opens 10 minutes before slot start time'));
   }
-  if (now > closesAt) {
+  if (now > window.closesAt) {
     return res.status(400).json(errorResponse('Check-in window closed 15 minutes after slot start time'));
   }
 
+  const { minStartAt, maxStartAt } = getCheckInWindowBounds(now);
   const booking = await Booking.findOneAndUpdate(
     {
       _id: existing._id,
@@ -274,8 +276,8 @@ exports.checkInBooking = asyncHandler(async (req, res) => {
       status: 'confirmed',
       checkedIn: { $ne: true },
       slotStartAt: {
-        $gte: new Date(now.getTime() - CHECK_IN_LATE_MS),
-        $lte: new Date(now.getTime() + CHECK_IN_EARLY_MS),
+        $gte: minStartAt,
+        $lte: maxStartAt,
       },
     },
     { $set: { checkedIn: true, checkedInAt: now } },

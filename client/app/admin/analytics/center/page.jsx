@@ -15,6 +15,7 @@ import {
 } from 'recharts';
 import api from '../../../../lib/api';
 import { useAuth } from '../../../../context/AuthContext';
+import { getCalendarDateInZone } from '../../../../lib/time';
 
 const buildLast7Days = (data, field) => {
   const base = [];
@@ -22,8 +23,8 @@ const buildLast7Days = (data, field) => {
   for (let i = 6; i >= 0; i -= 1) {
     const date = new Date(today);
     date.setDate(today.getDate() - i);
-    const label = date.toLocaleDateString('en-US', { weekday: 'short' });
-    const item = data?.find((row) => row.date === date.toISOString().split('T')[0]);
+    const label = date.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' });
+    const item = data?.find((row) => row.date === getCalendarDateInZone(date));
     base.push({ name: label, value: item ? item[field] : 0 });
   }
   return base;

@@ -8,7 +8,12 @@ const { calculateCurrentPrice, calculateSurgeMultiplier } = require('./surgeServ
 const { withTransactionOrFallback } = require('../utils/transaction');
 const { releaseSlot } = require('../utils/slotInventory');
 const { releaseDailyBookingQuota } = require('../utils/dailyBookingQuota');
-const { calendarDate, getCurrentCalendarDate, getDayBounds } = require('../utils/time');
+const {
+  calendarDate,
+  getExpiryCutoff,
+  getTodayBounds,
+  getWarningWindowBounds,
+} = require('../utils/time');
 
 const scheduledJobs = [];
 const schedule = (expression, job) => {
@@ -21,14 +26,13 @@ const schedule = (expression, job) => {
 const warmRedisCache = async () => {
   const centers = await Center.find({ isActive: true }).select('_id timezone');
   await Promise.all(centers.map(async (center) => {
-    const day = getCurrentCalendarDate(center.timezone);
-    const bounds = getDayBounds(day, center.timezone);
+    const today = getTodayBounds(center.timezone);
     const slots = await Slot.find({
       centerId: center._id,
-      startAt: { $gte: bounds.start, $lt: bounds.end },
+      startAt: { $gte: today.start, $lt: today.end },
     });
     await redisClient.setEx(
-      `slots:center:${center._id}:${day}`,
+      `slots:center:${center._id}:${today.day}`,
       30,
       JSON.stringify(slots)
     );
@@ -97,8 +101,41 @@ const expireBooking = (candidate, cutoff) => {
   return withTransactionOrFallback(expireInTransaction, expireWithoutTransaction);
 };
 
+const sendExpiryWarnings = async (now = new Date()) => {
+  const { start, end } = getWarningWindowBounds(now);
+  const bookings = await Booking.find({
+    status: 'confirmed',
+    checkedIn: { $ne: true },
+    warningSent: { $ne: true },
+    slotStartAt: { $gte: start, $lt: end },
+  }).select('_id');
+
+  let sentCount = 0;
+  for (const candidate of bookings) {
+    const booking = await Booking.findOneAndUpdate(
+      { _id: candidate._id, status: 'confirmed', checkedIn: { $ne: true }, warningSent: { $ne: true } },
+      { $set: { warningSent: true } },
+      { new: true }
+    ).populate('userId', 'name email').populate('centerId', 'name address');
+    if (booking) {
+      await sendExpiryWarning(booking.userId, booking, booking.centerId);
+      sentCount += 1;
+    }
+  }
+  return sentCount;
+};
+
+const completeEndedSlots = async (now = new Date()) => {
+  const result = await Slot.updateMany(
+    { status: { $in: ['available', 'full'] }, endAt: { $lt: now } },
+    { $set: { status: 'completed' } }
+  );
+  console.log(`Marked ${result.modifiedCount} slots as completed`);
+  return result.modifiedCount;
+};
+
 const expireOverdueBookings = async (io, now = new Date()) => {
-  const cutoff = new Date(now.getTime() - 15 * 60 * 1000);
+  const cutoff = getExpiryCutoff(now);
   const candidates = await Booking.find({
     status: 'confirmed',
     checkedIn: { $ne: true },
@@ -125,30 +162,12 @@ const expireOverdueBookings = async (io, now = new Date()) => {
   return expiredCount;
 };
 
+exports.sendExpiryWarnings = sendExpiryWarnings;
+exports.completeEndedSlots = completeEndedSlots;
 exports.expireOverdueBookings = expireOverdueBookings;
 
 exports.initCronJobs = (io) => {
-  schedule('* * * * *', async () => {
-    const now = new Date();
-    const bookings = await Booking.find({
-      status: 'confirmed',
-      checkedIn: false,
-      warningSent: { $ne: true },
-      slotStartAt: {
-        $gte: new Date(now.getTime() + 10 * 60 * 1000),
-        $lt: new Date(now.getTime() + 11 * 60 * 1000),
-      },
-    }).select('_id');
-
-    for (const candidate of bookings) {
-      const booking = await Booking.findOneAndUpdate(
-        { _id: candidate._id, status: 'confirmed', checkedIn: { $ne: true }, warningSent: { $ne: true } },
-        { $set: { warningSent: true } },
-        { new: true }
-      ).populate('userId', 'name email').populate('centerId', 'name address');
-      if (booking) await sendExpiryWarning(booking.userId, booking, booking.centerId);
-    }
-  });
+  schedule('* * * * *', () => sendExpiryWarnings());
 
   schedule('*/5 * * * *', async () => {
     const now = new Date();
@@ -201,13 +220,7 @@ exports.initCronJobs = (io) => {
 
   schedule('* * * * *', () => expireOverdueBookings(io));
 
-  schedule('0 * * * *', async () => {
-    const result = await Slot.updateMany(
-      { status: { $in: ['available', 'full'] }, endAt: { $lt: new Date() } },
-      { $set: { status: 'completed' } }
-    );
-    console.log(`Marked ${result.modifiedCount} slots as completed`);
-  });
+  schedule('0 * * * *', () => completeEndedSlots());
 
   schedule('0 0 * * *', warmRedisCache);
   return scheduledJobs;

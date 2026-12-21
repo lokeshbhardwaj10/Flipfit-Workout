@@ -3,10 +3,17 @@ const User = require('../models/User');
 const Center = require('../models/Center');
 const Slot = require('../models/Slot');
 const Booking = require('../models/Booking');
+const asyncHandler = require('../utils/asyncHandler');
+const {
+  DEFAULT_TIMEZONE,
+  calendarDateAfter,
+  dateForStorage,
+  getDayBounds,
+  getTodayBounds,
+} = require('../utils/time');
 
 const parseDate = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return dateForStorage(value);
 };
 
 const buildPagination = (page, limit, total) => ({
@@ -17,14 +24,14 @@ const buildPagination = (page, limit, total) => ({
 });
 
 exports.getDashboardStats = async (req, res) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const todayBounds = getTodayBounds(DEFAULT_TIMEZONE);
+  const today = todayBounds.date;
 
   const totalCenters = await Center.countDocuments({ isActive: true });
   const totalSlots = await Slot.countDocuments({ date: { $gte: today } });
   const totalBookingsToday = await Booking.countDocuments({
     status: 'confirmed',
-    createdAt: { $gte: today },
+    createdAt: { $gte: todayBounds.start, $lt: todayBounds.end },
   });
 
   const revenueAgg = await Booking.aggregate([
@@ -35,27 +42,25 @@ exports.getDashboardStats = async (req, res) => {
 
   const expiredBookingsToday = await Booking.countDocuments({
     status: 'expired',
-    createdAt: { $gte: today },
+    createdAt: { $gte: todayBounds.start, $lt: todayBounds.end },
   });
 
   const bookingsByDay = [];
   const revenueByDay = [];
   for (let i = 6; i >= 0; i -= 1) {
-    const date = new Date(today);
-    date.setDate(today.getDate() - i);
-    const nextDate = new Date(date);
-    nextDate.setDate(date.getDate() + 1);
+    const dateKey = calendarDateAfter(-i, DEFAULT_TIMEZONE);
+    const bounds = getDayBounds(dateKey, DEFAULT_TIMEZONE);
 
     const dayBookings = await Booking.countDocuments({
-      createdAt: { $gte: date, $lt: nextDate },
+      createdAt: { $gte: bounds.start, $lt: bounds.end },
     });
     const revenueResult = await Booking.aggregate([
-      { $match: { createdAt: { $gte: date, $lt: nextDate } } },
+      { $match: { createdAt: { $gte: bounds.start, $lt: bounds.end } } },
       { $group: { _id: null, revenue: { $sum: '$pricePaid' } } },
     ]);
 
-    bookingsByDay.push({ date: date.toISOString().split('T')[0], count: dayBookings });
-    revenueByDay.push({ date: date.toISOString().split('T')[0], revenue: revenueResult[0]?.revenue || 0 });
+    bookingsByDay.push({ date: dateKey, count: dayBookings });
+    revenueByDay.push({ date: dateKey, revenue: revenueResult[0]?.revenue || 0 });
   }
 
   const weekAgo = new Date();
@@ -113,29 +118,27 @@ exports.getCenterAnalytics = async (req, res) => {
     return res.status(404).json({ success: false, error: 'Center not found', errors: [] });
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const todayBounds = getTodayBounds(center.timezone);
+  const today = todayBounds.date;
 
   const bookingsByDay = [];
   const revenueByDay = [];
   for (let i = 6; i >= 0; i -= 1) {
-    const date = new Date(today);
-    date.setDate(today.getDate() - i);
-    const nextDate = new Date(date);
-    nextDate.setDate(date.getDate() + 1);
+    const dateKey = calendarDateAfter(-i, center.timezone);
+    const bounds = getDayBounds(dateKey, center.timezone);
 
     const dayBookings = await Booking.countDocuments({
       centerId: mongoose.Types.ObjectId(centerId),
-      createdAt: { $gte: date, $lt: nextDate },
+      createdAt: { $gte: bounds.start, $lt: bounds.end },
     });
 
     const revenueResult = await Booking.aggregate([
-      { $match: { centerId: mongoose.Types.ObjectId(centerId), createdAt: { $gte: date, $lt: nextDate } } },
+      { $match: { centerId: mongoose.Types.ObjectId(centerId), createdAt: { $gte: bounds.start, $lt: bounds.end } } },
       { $group: { _id: null, revenue: { $sum: '$pricePaid' } } },
     ]);
 
-    bookingsByDay.push({ date: date.toISOString().split('T')[0], count: dayBookings });
-    revenueByDay.push({ date: date.toISOString().split('T')[0], revenue: revenueResult[0]?.revenue || 0 });
+    bookingsByDay.push({ date: dateKey, count: dayBookings });
+    revenueByDay.push({ date: dateKey, revenue: revenueResult[0]?.revenue || 0 });
   }
 
   const todaySlots = await Slot.find({ centerId, date: today });
@@ -271,3 +274,7 @@ exports.upgradeUserToVIP = async (req, res) => {
 
   res.json({ success: true, data: user });
 };
+
+Object.keys(exports).forEach((name) => {
+  exports[name] = asyncHandler(exports[name]);
+});
