@@ -7,6 +7,7 @@ const bookingSchema = new mongoose.Schema({
   date: { type: Date, required: true },
   slotStartTime: { type: String, required: true },
   slotEndTime: { type: String, required: true },
+  slotStartAt: { type: Date, required: true },
   status: { type: String, enum: ['confirmed', 'cancelled', 'expired', 'completed'], default: 'confirmed' },
   userType: { type: String, enum: ['normal', 'vip'], required: true },
   pricePaid: { type: Number, required: true },
@@ -18,6 +19,11 @@ const bookingSchema = new mongoose.Schema({
 
 bookingSchema.index({ userId: 1, centerId: 1, date: 1 });
 bookingSchema.index({ status: 1 });
+bookingSchema.index({ userId: 1, slotId: 1 }, {
+  unique: true,
+  partialFilterExpression: { status: 'confirmed' },
+});
+bookingSchema.index({ status: 1, checkedIn: 1, slotStartAt: 1, warningSent: 1 });
 
 
 module.exports = mongoose.model('Booking', bookingSchema);

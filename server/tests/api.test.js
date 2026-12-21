@@ -248,6 +248,39 @@ describe('authentication and booking', () => {
     expect(duplicate.body.error).toBe('You have already booked this slot');
   });
 
+  test('concurrent duplicate bookings return one 201 and one 409 without double-counting', async () => {
+    const center = await createCenter();
+    const slot = await createSlot(center, { capacity: 5 });
+    const { user, token } = await createUser();
+
+    const responses = await Promise.all([
+      authenticatedRequest('post', '/api/bookings', token, { slotId: slot._id }),
+      authenticatedRequest('post', '/api/bookings', token, { slotId: slot._id }),
+    ]);
+
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(1);
+    expect(responses.filter((response) => response.status === 409)).toHaveLength(1);
+    expect(await Booking.countDocuments({ userId: user._id, slotId: slot._id, status: 'confirmed' })).toBe(1);
+    expect((await Slot.findById(slot._id)).bookedCount).toBe(1);
+  });
+
+  test('allows re-booking the same slot after cancellation', async () => {
+    const center = await createCenter();
+    const slot = await createSlot(center, { capacity: 5 });
+    const { user, token } = await createUser();
+
+    const first = await authenticatedRequest('post', '/api/bookings', token, { slotId: slot._id });
+    expect(first.status).toBe(201);
+
+    const cancelled = await authenticatedRequest('patch', `/api/bookings/${first.body.data._id}/cancel`, token);
+    expect(cancelled.status).toBe(200);
+
+    const rebooked = await authenticatedRequest('post', '/api/bookings', token, { slotId: slot._id });
+    expect(rebooked.status).toBe(201);
+    expect(await Booking.countDocuments({ userId: user._id, slotId: slot._id, status: 'confirmed' })).toBe(1);
+    expect((await Slot.findById(slot._id)).bookedCount).toBe(1);
+  });
+
   test('enforces three normal bookings per center and center-local day', async () => {
     const center = await createCenter();
     const { token } = await createUser();
