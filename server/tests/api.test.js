@@ -336,6 +336,35 @@ describe('authentication and booking', () => {
     expect(await Booking.countDocuments({ slotId: slot._id, status: 'confirmed' })).toBe(5);
   }, 20000);
 
+  test('rolls back slot count and quota if booking creation fails inside transaction', async () => {
+    const center = await createCenter();
+    const slot = await createSlot(center, { capacity: 1 });
+    const { user, token } = await createUser();
+    const createSpy = jest.spyOn(Booking, 'create').mockRejectedValueOnce(new Error('Simulated booking write failure'));
+    const errorLogSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const failed = await authenticatedRequest('post', '/api/bookings', token, { slotId: slot._id });
+      expect(failed.status).toBe(500);
+
+      const unchangedSlot = await Slot.findById(slot._id);
+      expect(unchangedSlot.bookedCount).toBe(0);
+      expect(unchangedSlot.status).toBe('available');
+      expect(await Booking.countDocuments({ userId: user._id, slotId: slot._id })).toBe(0);
+      const quota = await DailyBookingQuota.findOne({ userId: user._id, centerId: center._id });
+      expect(quota).toBeNull();
+    } finally {
+      createSpy.mockRestore();
+      errorLogSpy.mockRestore();
+    }
+
+    const retry = await authenticatedRequest('post', '/api/bookings', token, { slotId: slot._id });
+    expect(retry.status).toBe(201);
+    const bookedSlot = await Slot.findById(slot._id);
+    expect(bookedSlot.bookedCount).toBe(1);
+    expect(bookedSlot.status).toBe('full');
+  });
+
   test('cancellation more than two hours before start frees a full slot', async () => {
     const center = await createCenter();
     const slot = await createSlot(center, { capacity: 1 });
