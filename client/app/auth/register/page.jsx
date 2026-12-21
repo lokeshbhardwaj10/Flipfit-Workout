@@ -8,7 +8,7 @@ import { useAuth } from '../../../context/AuthContext';
 export default function RegisterPage() {
   const router = useRouter();
   const { register } = useAuth();
-  const [form, setForm] = useState({ name: '', email: '', password: '', type: 'normal' });
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -18,7 +18,7 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      await register(form.name, form.email, form.password, form.type);
+      await register(form.name, form.email, form.password);
       router.push('/centers');
     } catch (err) {
       setError(err.message || 'Unable to create account');
@@ -45,13 +45,6 @@ export default function RegisterPage() {
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-700" htmlFor="password">Password</label>
             <input id="password" type="password" required className="w-full rounded-2xl border border-slate-200 px-4 py-3" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-          </div>
-          <div>
-            <label className="mb-2 block text-sm font-medium text-slate-700" htmlFor="type">Plan</label>
-            <select id="type" className="w-full rounded-2xl border border-slate-200 px-4 py-3" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-              <option value="normal">Normal</option>
-              <option value="vip">VIP</option>
-            </select>
           </div>
 
           {error ? <div className="rounded-2xl bg-rose-50 p-3 text-sm text-rose-700">{error}</div> : null}

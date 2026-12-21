@@ -1,12 +1,15 @@
 const { validationResult } = require('express-validator');
 const User = require('../models/User');
 const { generateAccessToken } = require('../utils/generateToken');
+const asyncHandler = require('../utils/asyncHandler');
 
-const buildErrorResponse = (message, errors = []) => ({ 
-  success: false, error: message, errors 
+const buildErrorResponse = (message, errors = []) => ({
+  success: false,
+  error: message,
+  errors,
 });
 
-exports.register = async (req, res) => {
+exports.register = asyncHandler(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json(buildErrorResponse('Validation failed', errors.array()));
@@ -15,6 +18,10 @@ exports.register = async (req, res) => {
   const { name, email, password, type, adminSecret } = req.body;
   const normalizedEmail = email.toLowerCase();
   const requestedType = type || 'normal';
+
+  if (requestedType === 'vip' || !['normal', 'admin'].includes(requestedType)) {
+    return res.status(400).json(buildErrorResponse('VIP signup is not allowed; only an admin can upgrade a user', []));
+  }
 
   if (requestedType === 'admin') {
     const expectedSecret = process.env.ADMIN_REGISTRATION_SECRET;
@@ -28,16 +35,12 @@ exports.register = async (req, res) => {
     return res.status(409).json(buildErrorResponse('Email already registered', []));
   }
 
-  const membershipExpiry = requestedType === 'vip' 
-    ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) 
-    : null;
-
   const user = await User.create({
     name,
     email: normalizedEmail,
     passwordHash: password,
     type: requestedType,
-    membershipExpiry,
+    membershipExpiry: null,
   });
 
   const accessToken = generateAccessToken(user._id.toString(), user.type, user.email);
@@ -45,39 +48,30 @@ exports.register = async (req, res) => {
   delete userData.passwordHash;
 
   return res.status(201).json({ success: true, data: { user: userData, accessToken } });
-};
+});
 
-exports.login = async (req, res) => {
+exports.login = asyncHandler(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json(buildErrorResponse('Validation failed', errors.array()));
   }
 
   const { email, password } = req.body;
-  const normalizedEmail = email.toLowerCase();
-  const user = await User.findOne({ email: normalizedEmail });
-
-  if (!user || !user.isActive) {
-    return res.status(401).json(buildErrorResponse('Invalid credentials', []));
-  }
-
-  const isMatch = await user.comparePassword(password);
-  if (!isMatch) {
+  const user = await User.findOne({ email: email.toLowerCase() });
+  if (!user || !user.isActive || !(await user.comparePassword(password))) {
     return res.status(401).json(buildErrorResponse('Invalid credentials', []));
   }
 
   const accessToken = generateAccessToken(user._id.toString(), user.type, user.email);
   const userData = user.toObject();
   delete userData.passwordHash;
-
   return res.json({ success: true, data: { user: userData, accessToken } });
-};
+});
 
-exports.getMe = async (req, res) => {
+exports.getMe = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user.userId).select('-passwordHash');
   if (!user) {
     return res.status(404).json({ success: false, error: 'User not found', errors: [] });
   }
-
   return res.json({ success: true, data: user });
-};
+});
