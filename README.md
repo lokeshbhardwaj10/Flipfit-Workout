@@ -3,7 +3,7 @@
 FlipFit+ is a MERN-based gym slot booking platform that combines real-time availability, surge pricing, VIP access, and automated slot management.
 
 ## Live Demo
-Add the deployed frontend and API URLs here when the live deployment is configured.
+[Live Demo](https://flipfit-workout.vercel.app)
 
 ## Tech Stack
 
