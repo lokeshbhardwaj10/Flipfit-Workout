@@ -18,6 +18,11 @@ function createFallback() {
       setTimeout(() => store.delete(key), ttl * 1000);
       return 'OK';
     },
+    incr: async (key) => {
+      const value = Number(store.get(key) || 0) + 1;
+      store.set(key, String(value));
+      return value;
+    },
     del: async (...keys) => {
       let count = 0;
       keys.flat().forEach(k => { if (store.delete(k)) count++; });
@@ -63,6 +68,7 @@ const redisClient = {
   set:     (...args) => innerClient.set(...args),
   setEx:   (...args) => innerClient.setex(...args),
   setex:   (...args) => innerClient.setex(...args),
+  incr:    (...args) => innerClient.incr(...args),
   del:     (...args) => innerClient.del(...args),
   keys:    (...args) => innerClient.keys(...args),
   on:      (...args) => innerClient.on && innerClient.on(...args),

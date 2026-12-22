@@ -5,6 +5,8 @@ const slotSchema = new mongoose.Schema({
   date: { type: Date, required: true },
   startTime: { type: String, required: true },
   endTime: { type: String, required: true },
+  startAt: { type: Date, required: true },
+  endAt: { type: Date, required: true },
   capacity: { type: Number, required: true },
   bookedCount: { type: Number, default: 0 },
   type: { type: String, enum: ['normal', 'premium'], default: 'normal' },
@@ -20,5 +22,7 @@ slotSchema.virtual('occupancyPercentage').get(function() {
 });
 
 slotSchema.index({ centerId: 1, date: 1, startTime: 1 }, { unique: true });
+slotSchema.index({ status: 1, startAt: 1 });
+slotSchema.index({ status: 1, endAt: 1 });
 
 module.exports = mongoose.model('Slot', slotSchema);

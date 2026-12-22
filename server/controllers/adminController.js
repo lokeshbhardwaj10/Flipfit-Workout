@@ -128,12 +128,12 @@ exports.getCenterAnalytics = async (req, res) => {
     const bounds = getDayBounds(dateKey, center.timezone);
 
     const dayBookings = await Booking.countDocuments({
-      centerId: mongoose.Types.ObjectId(centerId),
+      centerId: new mongoose.Types.ObjectId(centerId),
       createdAt: { $gte: bounds.start, $lt: bounds.end },
     });
 
     const revenueResult = await Booking.aggregate([
-      { $match: { centerId: mongoose.Types.ObjectId(centerId), createdAt: { $gte: bounds.start, $lt: bounds.end } } },
+      { $match: { centerId: new mongoose.Types.ObjectId(centerId), createdAt: { $gte: bounds.start, $lt: bounds.end } } },
       { $group: { _id: null, revenue: { $sum: '$pricePaid' } } },
     ]);
 
@@ -147,7 +147,7 @@ exports.getCenterAnalytics = async (req, res) => {
     : 0;
 
   const topSlots = await Booking.aggregate([
-    { $match: { centerId: mongoose.Types.ObjectId(centerId) } },
+    { $match: { centerId: new mongoose.Types.ObjectId(centerId) } },
     { $group: { _id: '$slotId', bookingCount: { $sum: 1 } } },
     { $sort: { bookingCount: -1 } },
     { $limit: 3 },
@@ -164,7 +164,7 @@ exports.getCenterAnalytics = async (req, res) => {
   ]);
 
   const cancelledCount = await Booking.countDocuments({
-    centerId: mongoose.Types.ObjectId(centerId),
+    centerId: new mongoose.Types.ObjectId(centerId),
     status: 'cancelled',
     createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
   });

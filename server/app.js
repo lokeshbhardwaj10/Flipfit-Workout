@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const { rateLimit } = require('express-rate-limit');
 const authRoutes = require('./routes/authRoutes');
 const centerRoutes = require('./routes/centerRoutes');
 const slotRoutes = require('./routes/slotRoutes');
@@ -9,6 +10,29 @@ const bookingRoutes = require('./routes/bookingRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
+const trustProxy = process.env.TRUST_PROXY;
+app.set('trust proxy', trustProxy === undefined ? 1 : (trustProxy === 'false' ? false : Number(trustProxy)));
+
+const rateLimitResponse = (req, res) => res.status(429).json({
+  success: false,
+  error: 'Too many requests, please try again later',
+  errors: [],
+});
+
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: rateLimitResponse,
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: rateLimitResponse,
+});
 
 app.use(helmet());
 app.use(cors({
@@ -17,6 +41,9 @@ app.use(cors({
 }));
 app.use(express.json());
 app.use(morgan('dev'));
+app.use('/api', generalLimiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/centers', centerRoutes);

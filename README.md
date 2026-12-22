@@ -2,13 +2,16 @@
 
 FlipFit+ is a MERN-based gym slot booking platform that combines real-time availability, surge pricing, VIP access, and automated slot management.
 
+## Live Demo
+Add the deployed frontend and API URLs here when the live deployment is configured.
+
 ## Tech Stack
 
 | Technology | Purpose | Version |
 | --- | --- | --- |
 | Next.js | Frontend framework | 14.x |
 | React | UI components | 18.x |
-| Tailwind CSS | Styling | 3.x |
+| Tailwind CSS | Styling | 4.x |
 | Express.js | API server | 4.x |
 | Node.js | Runtime | 20.x |
 | MongoDB | Primary database | 7.x |
@@ -87,7 +90,6 @@ The API trusts one proxy hop by default for hosting providers that terminate TLS
 | POST | `/api/bookings` | Yes | Create a booking |
 | GET | `/api/bookings/my` | Yes | List user bookings |
 | PATCH | `/api/bookings/:id/cancel` | Yes | Cancel a booking |
-| PATCH | `/api/bookings/:id/check-in` | Yes | Check in to a confirmed booking (owner only, 10 min before to 15 min after start) |
 | GET | `/api/admin/dashboard` | Yes (admin) | Dashboard metrics |
 | GET | `/api/admin/analytics/center` | Yes (admin) | Center analytics |
 | GET | `/api/admin/bookings` | Yes (admin) | Paginated bookings list |
@@ -165,39 +167,37 @@ The API trusts one proxy hop by default for hosting providers that terminate TLS
 
 ## Setup Instructions
 
-1. Enter the repository directory
+1. Clone repository
 ```bash
+git clone <repo-url>
 cd "Intelligent workout"
 ```
-2. Install backend dependencies and create the environment file
+2. Install backend dependencies
 ```bash
 cd server
 npm install
+```
+3. Install frontend dependencies
+```bash
+cd ../client
+npm install
+```
+4. Copy env example
+```bash
+cd ../server
 cp .env.example .env
 ```
-On Windows PowerShell:
-```powershell
-Copy-Item .env.example .env
-```
-Update `server/.env` with your MongoDB URI, secrets, and optional email/Redis settings.
-3. (Optional) Seed sample centers/slots and create an initial admin account
-```bash
-node scripts/seedData.js
-node scripts/seedAdmin.js
-```
-`seedAdmin.js` requires `ADMIN_EMAIL` and an `ADMIN_PASSWORD` of at least 12 characters.
-4. Run the backend server
+5. Run backend server
 ```bash
 npm run dev
 ```
-5. In a separate terminal, install frontend dependencies and run the frontend app
+6. Run frontend app
 ```bash
-cd client
-npm install
+cd ../client
 npm run dev
 ```
 
-For local MongoDB transactions, copy `server/.env.example` to `server/.env`, replace the JWT secrets, then run `docker compose up --build` from the repository root. Alternatively, configure a replica-set `MONGODB_URI` for a locally running backend. Public registration rejects `type: 'vip'`; only an admin can upgrade a user via `PATCH /api/admin/users/:id/upgrade-vip`. Admin registration via `POST /api/auth/register` requires `ADMIN_REGISTRATION_SECRET`.
+For local MongoDB transactions, copy `server/.env.example` to `server/.env`, replace the JWT secrets, then run `docker compose up --build` from the repository root. Alternatively, configure a replica-set `MONGODB_URI` for a locally running backend. Use `node scripts/seedAdmin.js` from `server` with `ADMIN_EMAIL` and a 12-character-minimum `ADMIN_PASSWORD` to provision the initial administrator. Public registration always creates a normal account.
 
 ## Running tests
 
@@ -221,12 +221,16 @@ Tests use `mongodb-memory-server` with a temporary replica set, so MongoDB trans
 | `JWT_SECRET` | JWT access token secret |
 | `JWT_EXPIRES_IN` | JWT access token expiry |
 | `REFRESH_SECRET` | JWT refresh token secret |
-| `REDIS_URL` | Redis connection URL (or `DISABLE` for in-memory fallback) |
+| `REDIS_URL` | Redis connection URL |
 | `CLIENT_URL` | Frontend origin for CORS |
 | `NODE_ENV` | Node environment |
 | `TRUST_PROXY` | Trusted proxy-hop count, or `false` when directly exposed |
 | `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM` | Optional email delivery configuration |
-| `ADMIN_REGISTRATION_SECRET` | Secret required to register an admin via `POST /api/auth/register` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | One-time admin seed configuration |
 
-For the frontend (`client/`), `NEXT_PUBLIC_API_URL` is optional and defaults to `http://localhost:5000/api` for API requests (`http://localhost:5000` for Socket.IO).
+## Screenshots
+
+- Screenshot 1: Dashboard overview
+- Screenshot 2: Center slot booking interface
+- Screenshot 3: Real-time surge pricing monitor
+- Screenshot 4: Admin analytics panel
